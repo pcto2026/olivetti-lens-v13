@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Olivetti Intelligence AR</title>
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #000; font-family: -apple-system, sans-serif; color: white; }
+        
+        video, canvas#capture { position: fixed; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
+        canvas#capture { z-index: 2; display: none; }
+
+        /* MIRINO */
+        #mirino {
+            position: absolute; top: 32%; left: 50%; transform: translate(-50%, -50%);
+            width: 180px; height: 120px; border: 1.5px solid rgba(255,255,255,0.4); border-radius: 20px;
+            z-index: 5; display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 0 0 1000px rgba(0,0,0,0.25);
+        }
+
+        /* PALLINI E LINEE */
+        .marker-container { position: absolute; z-index: 30; display: none; }
+        .dot { 
+            width: 15px; height: 15px; background: white; border-radius: 50%; 
+            box-shadow: 0 0 15px rgba(255,255,255,0.8); cursor: pointer; animation: pulse 1.5s infinite;
+        }
+        .line { 
+            position: absolute; height: 2px; background: white; width: 40px; 
+            top: 7px; left: 15px; transform-origin: left; display: none;
+        }
+        .info-box { 
+            position: absolute; background: rgba(0,0,0,0.8); border: 1px solid white;
+            padding: 8px 12px; border-radius: 5px; width: 150px; font-size: 11px;
+            top: -10px; left: 55px; display: none; backdrop-filter: blur(5px);
+        }
+
+        /* PANNELLO */
+        .glass-panel {
+            position: absolute; bottom: 0; left: 0; right: 0; height: 35%;
+            background: rgba(255, 255, 255, 0.2); backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px);
+            border-top-left-radius: 40px; border-top-right-radius: 40px;
+            z-index: 10; padding: 15px 25px; text-align: center;
+        }
+
+        .gauge-box { position: relative; width: 120px; height: 60px; margin: 0 auto 5px; overflow: hidden; }
+        .gauge-img { 
+            width: 120px; height: 120px; border-radius: 50%; 
+            background: conic-gradient(from -90deg, #ff3b30 0%, #ffcc00 25%, #4cd964 50%, #eee 50%);
+            mask: radial-gradient(circle, transparent 58%, black 59%); -webkit-mask: radial-gradient(circle, transparent 58%, black 59%);
+        }
+        .needle {
+            position: absolute; bottom: 0; left: 50%; width: 2px; height: 50px;
+            background: #000; transform-origin: bottom center; transform: rotate(-90deg);
+            transition: transform 3s cubic-bezier(0.1, 0.5, 0.1, 1);
+        }
+
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; text-align: left; }
+        .stat-label { font-size: 8px; font-weight: 800; opacity: 0.8; text-transform: uppercase; }
+        .bar-bg { width: 100%; height: 4px; background: rgba(255,255,255,0.2); border-radius: 10px; margin-top: 3px; }
+        .bar-fill { height: 100%; width: 0%; border-radius: 10px; transition: width 2s ease; }
+
+        .controls { display: flex; gap: 10px; margin-top: 15px; }
+        button { flex: 1; padding: 12px; border-radius: 15px; border: 1px solid rgba(255,255,255,0.4); background: rgba(255,255,255,0.15); color: white; font-weight: 800; font-size: 11px; cursor: pointer; }
+        #rescan-btn { display: none; background: rgba(255,255,255,0.4); }
+
+        @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.3); } }
+    </style>
+</head>
+<body>
+    <video id="v" autoplay playsinline muted></video>
+    <canvas id="capture"></canvas>
+    <canvas id="calc" style="display:none;"></canvas>
+
+    <div id="m1" class="marker-container" style="top:25%; left:20%;">
+        <div class="dot" onclick="toggleInfo('m1')"></div>
+        <div class="line"></div>
+        <div class="info-box">Illuminazione non conforme: poca luce naturale rilevata.</div>
+    </div>
+
+    <div id="m2" class="marker-container" style="top:45%; left:70%;">
+        <div class="dot" onclick="toggleInfo('m2')"></div>
+        <div class="line"></div>
+        <div class="info-box">Assenza di Biofilia: l'ambiente manca di toni organici o piante.</div>
+    </div>
+
+    <div id="m3" class="marker-container" style="top:30%; left:55%;">
+        <div class="dot" onclick="toggleInfo('m3')"></div>
+        <div class="line"></div>
+        <div class="info-box">Caos Visivo: rilevata eccessiva frammentazione degli spazi.</div>
+    </div>
+
+    <div id="mirino">
+        <span style="font-size: 10px; font-weight: bold; letter-spacing: 1px;">SENSING...</span>
+    </div>
+
+    <div class="glass-panel">
+        <div style="font-size: 12px; font-weight: 800; letter-spacing: 2px; margin-bottom: 8px;">MODELLO OLIVETTI</div>
+        <div class="gauge-box">
+            <div class="gauge-img"></div>
+            <div id="needle" class="needle"></div>
+        </div>
+        <div id="status" style="font-size: 11px; font-weight: 900; color: #ffcc00;">PRONTO ALL'ANALISI</div>
+
+        <div class="stats-grid">
+            <div class="stat-item"><div class="stat-label">Luce</div><div class="bar-bg"><div id="b1" class="bar-fill" style="background:#ffcc00;"></div></div></div>
+            <div class="stat-item"><div class="stat-label">Biofilia</div><div class="bar-bg"><div id="b2" class="bar-fill" style="background:#4cd964;"></div></div></div>
+            <div class="stat-item"><div class="stat-label">Ordine</div><div class="bar-bg"><div id="b3" class="bar-fill" style="background:#007aff;"></div></div></div>
+            <div class="stat-item"><div class="stat-label">Umanizzazione</div><div class="bar-bg"><div id="b4" class="bar-fill" style="background:#ff3b30;"></div></div></div>
+        </div>
+
+        <div class="controls">
+            <button id="scan-btn" onclick="analyze()">ANALIZZA AMBIENTE</button>
+            <button id="rescan-btn" onclick="resetScan()">NUOVA SCANSIONE</button>
+        </div>
+    </div>
+
+    <script>
+        const v = document.getElementById('v');
+        const cap = document.getElementById('capture');
+        const calc = document.getElementById('calc');
+
+        async function init() {
+            const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+            v.srcObject = s;
+        }
+
+        function analyze() {
+            document.getElementById('status').innerText = "ELABORAZIONE DATI...";
+            const ctx = calc.getContext('2d');
+            calc.width = 100; calc.height = 100;
+            ctx.drawImage(v, 0, 0, 100, 100);
+            const data = ctx.getImageData(0, 0, 100, 100).data;
+
+            let r=0, g=0, b=0, lum=0, edges=0;
+            for(let i=0; i<data.length; i+=4) {
+                lum += (data[i]+data[i+1]+data[i+2])/3;
+                g += data[i+1]; r += data[i];
+                if(Math.abs(data[i] - (data[i+4] || 0)) > 40) edges++;
+            }
+
+            const lScore = Math.min((lum/10000) * 1.6, 100);
+            const nScore = Math.min((g/(r+1)) * 45, 100);
+            const oScore = Math.max(100 - (edges/45), 0);
+            const final = Math.round((lScore + nScore + oScore) / 3);
+
+            setTimeout(() => {
+                cap.width = v.videoWidth; cap.height = v.videoHeight;
+                cap.getContext('2d').drawImage(v, 0, 0, cap.width, cap.height);
+                cap.style.display = 'block'; v.pause();
+
+                document.getElementById('needle').style.transform = `rotate(${-90 + (final * 1.8)}deg)`;
+                document.getElementById('b1').style.width = lScore + "%";
+                document.getElementById('b2').style.width = nScore + "%";
+                document.getElementById('b3').style.width = oScore + "%";
+                document.getElementById('b4').style.width = final + "%";
+
+                // Mostra pallini solo se i valori sono bassi
+                if(lScore < 45) document.getElementById('m1').style.display = 'block';
+                if(nScore < 35) document.getElementById('m2').style.display = 'block';
+                if(oScore < 55) document.getElementById('m3').style.display = 'block';
+
+                document.getElementById('status').innerText = final > 60 ? "AMBIENTE CONFORME" : "CRITICITÀ RILEVATE";
+                document.getElementById('status').style.color = final > 60 ? "#4cd964" : "#ff3b30";
+                
+                document.getElementById('scan-btn').style.display = 'none';
+                document.getElementById('rescan-btn').style.display = 'block';
+                document.getElementById('mirino').style.display = 'none';
+            }, 2000);
+        }
+
+        function toggleInfo(id) {
+            const container = document.getElementById(id);
+            const box = container.querySelector('.info-box');
+            const line = container.querySelector('.line');
+            const isOpen = box.style.display === 'block';
+            box.style.display = isOpen ? 'none' : 'block';
+            line.style.display = isOpen ? 'none' : 'block';
+        }
+
+        function resetScan() {
+            cap.style.display = 'none';
+            v.play();
+            document.getElementById('needle').style.transform = `rotate(-90deg)`;
+            document.querySelectorAll('.bar-fill').forEach(b => b.style.width = '0%');
+            document.querySelectorAll('.marker-container').forEach(m => {
+                m.style.display = 'none';
+                m.querySelector('.info-box').style.display = 'none';
+                m.querySelector('.line').style.display = 'none';
+            });
+            document.getElementById('status').innerText = "PRONTO ALL'ANALISI";
+            document.getElementById('status').style.color = "#ffcc00";
+            document.getElementById('scan-btn').style.display = 'block';
+            document.getElementById('rescan-btn').style.display = 'none';
+            document.getElementById('mirino').style.display = 'flex';
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
